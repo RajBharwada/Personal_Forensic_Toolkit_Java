@@ -1,0 +1,74 @@
+package com.forensics.tool.dao;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+/**
+ * Opens connections to the SQLite database file and creates the schema on first run.
+ * The file forensic_toolkit.db is created in the working directory.
+ */
+public class DatabaseManager {
+
+    private static final String DB_URL = "jdbc:sqlite:forensic_toolkit.db";
+
+    public static Connection getConnection() throws SQLException {
+        Connection conn = DriverManager.getConnection(DB_URL);
+        try (Statement st = conn.createStatement()) {
+            // SQLite ignores foreign keys unless this is switched on per connection
+            st.execute("PRAGMA foreign_keys = ON");
+        }
+        return conn;
+    }
+
+    public static void initSchema() throws SQLException {
+        try (Connection conn = getConnection(); Statement st = conn.createStatement()) {
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS cases (
+                        case_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        case_name TEXT NOT NULL,
+                        folder_path TEXT NOT NULL,
+                        investigator TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """);
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS scan_history (
+                        scan_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        case_id INTEGER NOT NULL REFERENCES cases(case_id),
+                        scan_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        files_scanned INTEGER,
+                        files_modified INTEGER,
+                        files_new INTEGER,
+                        files_deleted INTEGER,
+                        files_flagged INTEGER
+                    )
+                    """);
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS file_records (
+                        record_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        case_id INTEGER NOT NULL REFERENCES cases(case_id),
+                        scan_id INTEGER REFERENCES scan_history(scan_id),
+                        file_path TEXT NOT NULL,
+                        size_bytes INTEGER,
+                        sha256 TEXT,
+                        md5 TEXT,
+                        created_at TIMESTAMP,
+                        modified_at TIMESTAMP,
+                        accessed_at TIMESTAMP,
+                        flagged BOOLEAN DEFAULT 0,
+                        flag_reason TEXT
+                    )
+                    """);
+
+            st.execute("""
+                    CREATE INDEX IF NOT EXISTS idx_records_case_scan
+                    ON file_records(case_id, scan_id)
+                    """);
+        }
+    }
+}
