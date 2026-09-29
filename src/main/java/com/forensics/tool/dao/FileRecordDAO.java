@@ -119,4 +119,52 @@ public class FileRecordDAO {
             }
         }
     }
+
+        /**
+     * Loads the file records saved for one specific scan (by scan_id),
+     * for viewing that scan's results later from HistoryPanel.
+     */
+    public java.util.List<FileRecord> getScanRecords(int scanId) throws SQLException {
+        String sql = "SELECT * FROM file_records WHERE scan_id = ?";
+        java.util.List<FileRecord> records = new java.util.ArrayList<>();
+
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, scanId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    records.add(new FileRecord(
+                            rs.getString("file_path"),
+                            rs.getLong("size_bytes"),
+                            rs.getString("sha256"),
+                            java.time.Instant.parse(rs.getString("created_at")),
+                            java.time.Instant.parse(rs.getString("modified_at")),
+                            java.time.Instant.parse(rs.getString("accessed_at"))
+                    ));
+                }
+            }
+        }
+        return records;
+    }
+
+    /**
+     * Loads the flag reason for each file in a scan, path -> reason, for files that were flagged.
+     */
+    public Map<String, String> getScanFlags(int scanId) throws SQLException {
+        String sql = "SELECT file_path, flag_reason FROM file_records WHERE scan_id = ? AND flagged = 1";
+        Map<String, String> flags = new java.util.HashMap<>();
+
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, scanId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    flags.put(rs.getString("file_path"), rs.getString("flag_reason"));
+                }
+            }
+        }
+        return flags;
+    }
 }

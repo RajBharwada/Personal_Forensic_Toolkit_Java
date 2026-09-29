@@ -1,15 +1,126 @@
 package com.forensics.tool.ui;
 
 import java.awt.BorderLayout;
+import java.awt.Dialog;
+import java.util.List;
+import java.util.Map;
 
+import javax.swing.BorderFactory;
+import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.SwingConstants;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+
+import com.forensics.tool.dao.FileRecordDAO;
+import com.forensics.tool.dao.ScanHistoryDAO;
+import com.forensics.tool.dao.ScanHistoryDAO.ScanSummary;
+import com.forensics.tool.model.Case;
+import com.forensics.tool.model.FileRecord;
 
 public class HistoryPanel extends JPanel {
 
+    private final ScanHistoryDAO historyDAO = new ScanHistoryDAO();
+    private final FileRecordDAO recordDAO = new FileRecordDAO();
+
+    private final HistorySummaryTableModel tableModel = new HistorySummaryTableModel();
+    private final JTable table = new JTable(tableModel);
+    private final JLabel infoLabel = new JLabel("Select a case to view its scan history.");
+
+    private Case activeCase;
+
     public HistoryPanel() {
         setLayout(new BorderLayout());
-        add(new JLabel("History - coming next", SwingConstants.CENTER), BorderLayout.CENTER);
+        add(infoLabel, BorderLayout.NORTH);
+        add(new JScrollPane(table), BorderLayout.CENTER);
+
+        table.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    showScanDetail();
+                }
+            }
+        });
+
+        JLabel hint = new JLabel("Double-click a scan to view its full file list.");
+        hint.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        add(hint, BorderLayout.SOUTH);
+    }
+
+    public void setActiveCase(Case activeCase) {
+        this.activeCase = activeCase;
+        infoLabel.setText("History for: " + activeCase.getCaseName());
+        refresh();
+    }
+
+    private void refresh() {
+        if (activeCase == null) return;
+
+        new SwingWorker<List<ScanSummary>, Void>() {
+            @Override
+            protected List<ScanSummary> doInBackground() throws Exception {
+                return historyDAO.getHistory(activeCase.getCaseId());
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    tableModel.setRows(get());
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    infoLabel.setText("Error loading history: " + cause.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private void showScanDetail() {
+        int row = table.getSelectedRow();
+        if (row < 0) return;
+        int scanId = tableModel.getRow(row).scanId;
+
+        new SwingWorker<List<ResultsTableModel.Row>, Void>() {
+            @Override
+            protected List<ResultsTableModel.Row> doInBackground() throws Exception {
+                List<FileRecord> records = recordDAO.getScanRecords(scanId);
+                Map<String, String> flags = recordDAO.getScanFlags(scanId);
+
+                return records.stream()
+                        .map(r -> new ResultsTableModel.Row(
+                                r.getFilePath(), null, r.getSizeBytes(), r.getSha256(),
+                                flags.get(r.getFilePath())))
+                        .toList();
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    List<ResultsTableModel.Row> rows = get();
+                    ResultsTableModel detailModel = new ResultsTableModel();
+                    detailModel.setRows(rows);
+
+                    JTable detailTable = new JTable(detailModel);
+                    detailTable.setDefaultRenderer(Object.class, new StatusRowRenderer(detailModel));
+
+                    JDialog dialog = new JDialog(
+                            SwingUtilities.getWindowAncestor(HistoryPanel.this),
+                            "Scan #" + scanId + " details",
+                            Dialog.ModalityType.MODELESS);
+                    dialog.setSize(800, 500);
+                    dialog.setLocationRelativeTo(HistoryPanel.this);
+                    dialog.add(new JScrollPane(detailTable));
+                    dialog.setVisible(true);
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    JOptionPane.showMessageDialog(HistoryPanel.this,
+                            "Error loading scan detail: " + cause.getMessage(),
+                            "Error", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 }

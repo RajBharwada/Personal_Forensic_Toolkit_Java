@@ -90,4 +90,28 @@ public class ScanHistoryDAO {
         }
         return history;
     }
+
+        public ScanSummary getScan(int scanId) throws SQLException {
+        String sql = "SELECT * FROM scan_history WHERE scan_id = ?";
+
+        try (Connection conn = DatabaseManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, scanId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException("No scan found with ID " + scanId);
+                }
+                return new ScanSummary(
+                        rs.getInt("scan_id"),
+                        rs.getString("scan_time"),
+                        rs.getInt("files_scanned"),
+                        rs.getInt("files_modified"),
+                        rs.getInt("files_new"),
+                        rs.getInt("files_deleted"),
+                        rs.getInt("files_flagged")
+                );
+            }
+        }
+    }
 }
