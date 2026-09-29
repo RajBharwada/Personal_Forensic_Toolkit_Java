@@ -79,4 +79,44 @@ public class FileRecordDAO {
         }
         return baseline;
     }
+
+        /**
+     * Stores the file records for one rescan, tagged with its scan_id,
+     * and marks flagged files with their anomaly reasons.
+     */
+    public void saveScanResult(int caseId, int scanId, Collection<FileRecord> records,
+                                Map<String, String> flagReasons) throws SQLException {
+        String insertSql = """
+                INSERT INTO file_records
+                    (case_id, scan_id, file_path, size_bytes, sha256, created_at, modified_at, accessed_at, flagged, flag_reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+
+        try (Connection conn = DatabaseManager.getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement ins = conn.prepareStatement(insertSql)) {
+
+                for (FileRecord r : records) {
+                    String reason = flagReasons.get(r.getFilePath());
+
+                    ins.setInt(1, caseId);
+                    ins.setInt(2, scanId);
+                    ins.setString(3, r.getFilePath());
+                    ins.setLong(4, r.getSizeBytes());
+                    ins.setString(5, r.getSha256());
+                    ins.setString(6, r.getCreatedAt().toString());
+                    ins.setString(7, r.getModifiedAt().toString());
+                    ins.setString(8, r.getAccessedAt().toString());
+                    ins.setBoolean(9, reason != null);
+                    ins.setString(10, reason);
+                    ins.addBatch();
+                }
+                ins.executeBatch();
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        }
+    }
 }
