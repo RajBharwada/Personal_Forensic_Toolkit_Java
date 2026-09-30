@@ -36,6 +36,7 @@ public class HistoryPanel extends JPanel {
         setLayout(new BorderLayout());
         add(infoLabel, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
+        table.setRowHeight(28);
 
         table.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
@@ -53,8 +54,13 @@ public class HistoryPanel extends JPanel {
 
     public void setActiveCase(Case activeCase) {
         this.activeCase = activeCase;
-        infoLabel.setText("History for: " + activeCase.getCaseName());
-        refresh();
+        if (activeCase == null) {
+            infoLabel.setText("Select a case to view its scan history.");
+            tableModel.setRows(java.util.List.of());
+        } else {
+            infoLabel.setText("History for: " + activeCase.getCaseName());
+            refresh();
+        }
     }
 
     private void refresh() {

@@ -10,6 +10,7 @@ import java.util.Map;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
@@ -45,22 +46,33 @@ public class ScanResultsPanel extends JPanel {
     private final JButton exportButton = new JButton("Export Report");
     private List<DiffEntry> lastDiff;
     private List<Anomaly> lastAnomalies;
+    private final JButton acceptBaselineButton = new JButton("Accept as New Baseline");
+    private Map<String, FileRecord> lastScanRecords;
 
-    public ScanResultsPanel() {
+    private final com.forensics.tool.dao.UserDAO userDAO = new com.forensics.tool.dao.UserDAO();
+    private final com.forensics.tool.dao.AuditLogDAO auditLogDAO = new com.forensics.tool.dao.AuditLogDAO();
+    private final com.forensics.tool.model.User currentUser;
+
+    public ScanResultsPanel(com.forensics.tool.model.User currentUser) {
+        this.currentUser = currentUser;
         setLayout(new BorderLayout());
 
         table.setDefaultRenderer(Object.class, new StatusRowRenderer(tableModel));
         table.getColumnModel().getColumn(0).setPreferredWidth(400);
+        table.setRowHeight(28);
 
         JPanel topPanel = new JPanel(new BorderLayout());
         runScanButton.setEnabled(false);
         runScanButton.addActionListener(e -> runScan());
         exportButton.setEnabled(false);
         exportButton.addActionListener(e -> exportReport());
+        acceptBaselineButton.setEnabled(false);
+        acceptBaselineButton.addActionListener(e -> acceptAsBaseline());
 
         JPanel buttonRow = new JPanel();
         buttonRow.add(runScanButton);
         buttonRow.add(exportButton);
+        buttonRow.add(acceptBaselineButton);
 
         topPanel.add(buttonRow, BorderLayout.WEST);
         topPanel.add(progressBar, BorderLayout.CENTER);
@@ -72,9 +84,16 @@ public class ScanResultsPanel extends JPanel {
 
     public void setActiveCase(Case activeCase) {
         this.activeCase = activeCase;
-        runScanButton.setEnabled(true);
-        summaryLabel.setText("Ready to scan: " + activeCase.getFolderPath());
         tableModel.clear();
+        exportButton.setEnabled(false);
+        acceptBaselineButton.setEnabled(false);
+        if (activeCase == null) {
+            runScanButton.setEnabled(false);
+            summaryLabel.setText("No case selected.");
+        } else {
+            runScanButton.setEnabled(true);
+            summaryLabel.setText("Ready to scan: " + activeCase.getFolderPath());
+        }
     }
 
     private void runScan() {
@@ -97,6 +116,7 @@ public class ScanResultsPanel extends JPanel {
 
                 anomalies = new AnomalyDetector().detectAll(scanResult.getRecords().values());
                 Map<String, String> flagReasons = new HashMap<>();
+                lastScanRecords = scanResult.getRecords();
                 for (Anomaly a : anomalies) {
                     flagReasons.merge(a.getFilePath(), a.getReason(),
                             (oldR, newR) -> oldR + "; " + newR);
@@ -140,6 +160,7 @@ public class ScanResultsPanel extends JPanel {
                     lastDiff = diff;
                     lastAnomalies = anomalies;
                     exportButton.setEnabled(true);
+                    acceptBaselineButton.setEnabled(true);
                     summaryLabel.setText(String.format(
                             "MODIFIED: %d, NEW: %d, DELETED: %d, UNCHANGED: %d, Anomalies: %d",
                             modified, added, deleted, unchanged, anomalies.size()));
@@ -160,7 +181,7 @@ public class ScanResultsPanel extends JPanel {
         }.execute();
     }
 
-        private void exportReport() {
+    private void exportReport() {
         if (lastDiff == null || activeCase == null) return;
 
         JFileChooser chooser = new JFileChooser();
@@ -176,5 +197,49 @@ public class ScanResultsPanel extends JPanel {
         } catch (Exception e) {
             summaryLabel.setText("Export failed: " + e.getMessage());
         }
+    }
+
+        private void acceptAsBaseline() {
+        if (activeCase == null || lastScanRecords == null) return;
+
+        int confirm = JOptionPane.showConfirmDialog(this,
+                "Make this scan the new baseline for future comparisons?\n\n"
+                        + "The old baseline is not lost - it's still viewable in the\n"
+                        + "History tab as a past scan.",
+                "Confirm baseline update",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) return;
+
+        if (!AuthPrompt.confirmPassword(this, userDAO, currentUser.getUserId(), "accept this baseline")) {
+            return;
+        }
+
+        acceptBaselineButton.setEnabled(false);
+
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                recordDAO.saveBaseline(activeCase.getCaseId(), lastScanRecords.values());
+                auditLogDAO.log(currentUser.getUserId(), activeCase.getCaseId(), "ACCEPT_BASELINE",
+                        "Accepted a rescan as the new baseline");
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    tableModel.clear();
+                    exportButton.setEnabled(false);
+                    acceptBaselineButton.setEnabled(false);
+                    summaryLabel.setText("Baseline updated. Run a new scan to compare against it.");
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    summaryLabel.setText("Failed to update baseline: " + cause.getMessage());
+                    acceptBaselineButton.setEnabled(true);
+                }
+            }
+        }.execute();
     }
 }

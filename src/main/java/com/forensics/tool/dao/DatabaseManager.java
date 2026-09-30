@@ -22,8 +22,18 @@ public class DatabaseManager {
         return conn;
     }
 
-    public static void initSchema() throws SQLException {
+        public static void initSchema() throws SQLException {
         try (Connection conn = getConnection(); Statement st = conn.createStatement()) {
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS users (
+                        user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username TEXT NOT NULL UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        salt TEXT NOT NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """);
 
             st.execute("""
                     CREATE TABLE IF NOT EXISTS cases (
@@ -31,6 +41,7 @@ public class DatabaseManager {
                         case_name TEXT NOT NULL,
                         folder_path TEXT NOT NULL,
                         investigator TEXT,
+                        created_by_user_id INTEGER REFERENCES users(user_id),
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
@@ -62,6 +73,17 @@ public class DatabaseManager {
                         accessed_at TIMESTAMP,
                         flagged BOOLEAN DEFAULT 0,
                         flag_reason TEXT
+                    )
+                    """);
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS audit_log (
+                        log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL REFERENCES users(user_id),
+                        case_id INTEGER REFERENCES cases(case_id) ON DELETE SET NULL,
+                        action TEXT NOT NULL,
+                        details TEXT,
+                        logged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                     """);
 

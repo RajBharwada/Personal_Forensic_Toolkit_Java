@@ -26,6 +26,9 @@ public class CaseSetupPanel extends JPanel {
     private final CaseDAO caseDAO = new CaseDAO();
     private final FileRecordDAO recordDAO = new FileRecordDAO();
     private final CaseSelectedListener listener;
+    private final com.forensics.tool.model.User currentUser;
+    private final com.forensics.tool.dao.AuditLogDAO auditLogDAO = new com.forensics.tool.dao.AuditLogDAO();
+
 
     private final JTextField folderField = new JTextField();
     private final JTextField caseNameField = new JTextField();
@@ -34,8 +37,9 @@ public class CaseSetupPanel extends JPanel {
 
     private File selectedFolder;
 
-    public CaseSetupPanel(CaseSelectedListener listener) {
+    public CaseSetupPanel(CaseSelectedListener listener, com.forensics.tool.model.User currentUser) {
         this.listener = listener;
+        this.currentUser = currentUser;
         setLayout(new GridBagLayout());
         buildForm();
     }
@@ -116,7 +120,7 @@ public class CaseSetupPanel extends JPanel {
         // hands the result back to the EDT in done().
         new SwingWorker<Case, Void>() {
             @Override
-            protected Case doInBackground() throws Exception {
+                        protected Case doInBackground() throws Exception {
                 String folderPath = selectedFolder.getAbsolutePath();
                 Case existing = findCaseForFolder(folderPath);
                 if (existing != null) {
@@ -129,9 +133,12 @@ public class CaseSetupPanel extends JPanel {
                 int caseId = caseDAO.createCase(
                         caseNameField.getText(),
                         folderPath,
-                        investigatorField.getText()
+                        investigatorField.getText(),
+                        currentUser.getUserId()
                 );
                 recordDAO.saveBaseline(caseId, scan.getRecords().values());
+                auditLogDAO.log(currentUser.getUserId(), caseId, "CREATE_CASE",
+                        "Created case '" + caseNameField.getText() + "' for " + folderPath);
                 return caseDAO.getCase(caseId);
             }
 
@@ -158,9 +165,8 @@ public class CaseSetupPanel extends JPanel {
         }.execute();
     }
 
-    private Case findCaseForFolder(String folderPath) throws Exception {
-        List<Case> all = caseDAO.listCases();
-        return all.stream()
+        private Case findCaseForFolder(String folderPath) throws Exception {
+        return caseDAO.listCasesForUser(currentUser.getUserId()).stream()
                 .filter(c -> c.getFolderPath().equals(folderPath))
                 .findFirst()
                 .orElse(null);
