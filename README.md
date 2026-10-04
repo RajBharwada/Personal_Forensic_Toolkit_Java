@@ -49,7 +49,7 @@ HTML/CSS/JS for the report export.
 ## Setup
 
 ```bash
-git clone https://github.com/RajBharwada/Personal_Forensic_Toolkit_Java.git
+git clone https://github.com/comeinalone/Personal_Forensic_Toolkit_Java.git
 cd Personal_Forensic_Toolkit_Java
 mvn clean package
 ```
@@ -57,7 +57,7 @@ mvn clean package
 ## Running
 
 ```bash
-java -cp target/classes com.forensics.tool.App
+java -jar target/forensic-toolkit-1.0-SNAPSHOT.jar
 ```
 
 See [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) for a full walkthrough of

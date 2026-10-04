@@ -8,10 +8,21 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
 import com.forensics.tool.model.FileRecord;
+import com.forensics.tool.model.DiffEntry;
 
 public class FileRecordDAO {
+    private final String dbUrl;
+
+    public FileRecordDAO() {
+        this(DatabaseManager.DB_URL);
+    }
+
+    FileRecordDAO(String dbUrl) {
+        this.dbUrl = dbUrl;
+    }
 
     /**
      * Stores a baseline for a case. Any earlier baseline for that case is replaced.
@@ -25,7 +36,7 @@ public class FileRecordDAO {
                 VALUES (?, NULL, ?, ?, ?, ?, ?, ?)
                 """;
 
-        try (Connection conn = DatabaseManager.getConnection()) {
+        try (Connection conn = DatabaseManager.getConnection(dbUrl)) {
             conn.setAutoCommit(false);
             try (PreparedStatement del = conn.prepareStatement(deleteSql);
                  PreparedStatement ins = conn.prepareStatement(insertSql)) {
@@ -59,7 +70,7 @@ public class FileRecordDAO {
         String sql = "SELECT * FROM file_records WHERE case_id = ? AND scan_id IS NULL";
         Map<String, FileRecord> baseline = new HashMap<>();
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, caseId);
@@ -86,13 +97,19 @@ public class FileRecordDAO {
      */
     public void saveScanResult(int caseId, int scanId, Collection<FileRecord> records,
                                 Map<String, String> flagReasons) throws SQLException {
+        saveScanResult(caseId, scanId, records, flagReasons, List.of());
+    }
+
+    /** Saves normal records and historical comparison outcomes atomically. */
+    public void saveScanResult(int caseId, int scanId, Collection<FileRecord> records,
+                               Map<String, String> flagReasons, List<DiffEntry> diff) throws SQLException {
         String insertSql = """
                 INSERT INTO file_records
                     (case_id, scan_id, file_path, size_bytes, sha256, created_at, modified_at, accessed_at, flagged, flag_reason)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
-        try (Connection conn = DatabaseManager.getConnection()) {
+        try (Connection conn = DatabaseManager.getConnection(dbUrl)) {
             conn.setAutoCommit(false);
             try (PreparedStatement ins = conn.prepareStatement(insertSql)) {
 
@@ -112,6 +129,7 @@ public class FileRecordDAO {
                     ins.addBatch();
                 }
                 ins.executeBatch();
+                ScanHistoryDAO.saveEntries(conn, scanId, diff);
                 conn.commit();
             } catch (SQLException e) {
                 conn.rollback();
@@ -128,7 +146,7 @@ public class FileRecordDAO {
         String sql = "SELECT * FROM file_records WHERE scan_id = ?";
         java.util.List<FileRecord> records = new java.util.ArrayList<>();
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, scanId);
@@ -155,7 +173,7 @@ public class FileRecordDAO {
         String sql = "SELECT file_path, flag_reason FROM file_records WHERE scan_id = ? AND flagged = 1";
         Map<String, String> flags = new java.util.HashMap<>();
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, scanId);

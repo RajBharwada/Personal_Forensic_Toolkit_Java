@@ -36,6 +36,8 @@ public class ReportExporter {
         long deleted = diff.stream().filter(d -> d.getChangeType() == ChangeType.DELETED).count();
         long unchanged = diff.stream().filter(d -> d.getChangeType() == ChangeType.UNCHANGED).count();
 
+        long skipped = diff.stream().filter(d -> d.getChangeType() == ChangeType.SKIPPED).count();
+
         String generatedAt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
                 .format(Instant.now().atZone(java.time.ZoneId.systemDefault()));
 
@@ -44,6 +46,8 @@ public class ReportExporter {
             FileRecord rec = d.getCurrentRecord() != null ? d.getCurrentRecord() : d.getBaselineRecord();
             String flag = flagReasons.get(d.getFilePath());
             boolean isFlagged = flag != null;
+            boolean isSkipped = d.getChangeType() == ChangeType.SKIPPED;
+            String detail = isSkipped ? "Could not verify: " + d.getSkipReason() : flag;
 
             rows.append("<tr class=\"")
                     .append(d.getChangeType().name().toLowerCase())
@@ -51,9 +55,9 @@ public class ReportExporter {
                     .append("\" data-flagged=\"").append(isFlagged).append("\">")
                     .append("<td>").append(escape(d.getFilePath())).append("</td>")
                     .append("<td>").append(d.getChangeType()).append("</td>")
-                    .append("<td>").append(rec.getSizeBytes()).append(" bytes</td>")
-                    .append("<td class=\"hash\">").append(rec.getSha256()).append("</td>")
-                    .append("<td>").append(isFlagged ? escape(flag) : "").append("</td>")
+                    .append("<td>").append(isSkipped ? "Could not verify" : rec.getSizeBytes() + " bytes").append("</td>")
+                    .append("<td class=\"hash\">").append(isSkipped ? "Could not verify" : rec.getSha256()).append("</td>")
+                    .append("<td>").append(detail != null ? escape(detail) : "").append("</td>")
                     .append("</tr>\n");
         }
 
@@ -67,6 +71,7 @@ public class ReportExporter {
                 .replace("{{NEW}}", String.valueOf(added))
                 .replace("{{DELETED}}", String.valueOf(deleted))
                 .replace("{{UNCHANGED}}", String.valueOf(unchanged))
+                .replace("{{SKIPPED}}", String.valueOf(skipped))
                 .replace("{{ANOMALY_COUNT}}", String.valueOf(anomalies.size()))
                 .replace("{{ROWS}}", rows.toString());
 
@@ -97,6 +102,7 @@ public class ReportExporter {
                 .hash { font-family: monospace; font-size: 0.8rem; color: #666; }
                 tr.modified, tr.flagged { background: #ffe0e0; }
                 tr.new { background: #e0f5e0; }
+                tr.skipped { background: #fff3cd; }
                 tr.deleted { background: #e8e8e8; }
                 tr.unchanged { background: white; }
                 .controls { margin-bottom: 1rem; }
@@ -121,6 +127,7 @@ public class ReportExporter {
                     <div class="card"><span class="num">{{NEW}}</span>New</div>
                     <div class="card"><span class="num">{{DELETED}}</span>Deleted</div>
                     <div class="card"><span class="num">{{UNCHANGED}}</span>Unchanged</div>
+                    <div class="card"><span class="num">{{SKIPPED}}</span>Skipped (could not verify)</div>
                     <div class="card"><span class="num">{{ANOMALY_COUNT}}</span>Anomalies flagged</div>
                 </div>
 
