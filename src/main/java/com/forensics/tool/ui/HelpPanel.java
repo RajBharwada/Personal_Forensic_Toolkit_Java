@@ -1,7 +1,10 @@
 package com.forensics.tool.ui;
 
-import javax.swing.*;
-import java.awt.*;
+import java.awt.BorderLayout;
+
+import javax.swing.JEditorPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 
 public class HelpPanel extends JPanel {
 
@@ -45,9 +48,11 @@ public class HelpPanel extends JPanel {
                     The first time, every file is hashed and saved as the baseline.</li>
                 <li><b>Run Scan</b> (Scan &amp; Results tab) - re-hashes the folder now and
                     compares it against the saved baseline.</li>
-                <li>Each file is classified as MODIFIED, NEW, DELETED, or UNCHANGED.</li>
-                <li>Every scan is saved to the <b>History</b> tab permanently, even after
-                    closing and reopening the app.</li>
+                <li>Each file is classified as MODIFIED, NEW, DELETED, UNCHANGED, or
+                    SKIPPED.</li>
+                <li>Every scan is saved to the <b>History</b> tab permanently, including
+                    the status of every file at that moment, even after closing and
+                    reopening the app.</li>
                 <li><b>Accept as New Baseline</b> - if the current changes are expected and
                     you want future scans to compare against this new state instead of the
                     old one, accept it as the baseline. Requires re-entering your password.
@@ -72,9 +77,19 @@ public class HelpPanel extends JPanel {
                     <td>Green - new file, not in the baseline</td></tr>
                 <tr><td style="background:#e0e0e0;">&nbsp;&nbsp;&nbsp;&nbsp;</td>
                     <td>Grey - deleted since the baseline</td></tr>
+                <tr><td style="background:#fff3cd;">&nbsp;&nbsp;&nbsp;&nbsp;</td>
+                    <td>Amber - skipped: the file could not be read, so it could not be verified</td></tr>
                 <tr><td style="background:#ffffff; border: 1px solid #ccc;">&nbsp;&nbsp;&nbsp;&nbsp;</td>
                     <td>White - unchanged, no issues</td></tr>
             </table>
+
+            <h2>Skipped files</h2>
+            <p>If a file can't be read during a scan (locked by another program,
+            permission denied, or removed mid-scan), it is shown as <b>SKIPPED</b> with
+            the reason, rather than being hidden or wrongly reported as deleted. A
+            skipped file means "couldn't verify", not "gone". When anything is skipped,
+            the summary warns that the scan results are incomplete - fix the cause and
+            scan again.</p>
 
             <h2>What are "anomalies"?</h2>
             <p>Unlike MODIFIED/NEW/DELETED, anomaly checks don't compare against the
@@ -82,7 +97,8 @@ public class HelpPanel extends JPanel {
             regardless of whether anything changed. A flagged file will keep being
             flagged on every future scan until the underlying issue is actually fixed
             (e.g. the file is renamed correctly, or the duplicate is removed) -
-            accepting a new baseline does not clear these flags.</p>
+            accepting a new baseline does not clear these flags. Skipped files can't be
+            read, so they aren't checked.</p>
             <ul>
                 <li><b>Signature mismatch</b> - the file's real content doesn't match its
                     extension, e.g. <code>photo.jpg</code> that's actually an executable.</li>
@@ -90,6 +106,9 @@ public class HelpPanel extends JPanel {
                 <li><b>Timestamp anomaly</b> - modified time earlier than created time, or far
                     from the rest of the batch - a sign of possible metadata tampering.</li>
             </ul>
+            <p>The summary shows <b>Flagged files</b> (each file counted once) and
+            <b>Anomalies</b> (every individual problem found). One file can trigger more
+            than one anomaly, so the second number can be larger.</p>
 
             <h2>Appearance</h2>
             <p>Use the <b>Dark Mode / Light Mode</b> toggle (top-right) to switch themes
@@ -112,6 +131,11 @@ public class HelpPanel extends JPanel {
             No - rescans always compare against the last <i>accepted</i> baseline. You
             choose when to accept a new one via "Accept as New Baseline."</p>
 
+            <p><b>Q: What happens if I accept a baseline while some files are
+            skipped?</b><br>
+            Skipped files could not be read, so they are not saved into the new
+            baseline. Resolve the skipped files and run a clean scan before accepting.</p>
+
             <p><b>Q: Can someone else see my cases if they use this app on my computer?</b><br>
             Not unless they know your password - cases are tied to your account and
             only show up in your case list. Note this protects against casual access
@@ -125,9 +149,14 @@ public class HelpPanel extends JPanel {
             someone using an already-unlocked session to make a destructive or
             trust-altering change without you noticing.</p>
 
-            <p><b>Q: Why were some files skipped during a scan?</b><br>
-            A file is skipped if it can't be read - locked, permission denied, or deleted
-            mid-scan. Skipped files don't crash the scan; they're excluded from results.</p>
+            <p><b>Q: Why do some files show as SKIPPED?</b><br>
+            The app couldn't read them - they were locked, permission was denied, or
+            they were deleted mid-scan. They never crash the scan, and they are always
+            shown so nothing is hidden from you.</p>
+
+            <p><b>Q: Why does an old scan in History show "-" for status?</b><br>
+            Scans recorded by an earlier version of the app only saved the file list,
+            not each file's status. Newer scans keep the full per-file status.</p>
 
             <p><b>Q: What hashing algorithm is used?</b><br>
             SHA-256, via Java's built-in <code>MessageDigest</code> - no external library.
