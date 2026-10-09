@@ -11,10 +11,14 @@ import java.sql.Statement;
  */
 public class DatabaseManager {
 
-    private static final String DB_URL = "jdbc:sqlite:forensic_toolkit.db";
+    static final String DB_URL = "jdbc:sqlite:forensic_toolkit.db";
 
     public static Connection getConnection() throws SQLException {
-        Connection conn = DriverManager.getConnection(DB_URL);
+        return getConnection(DB_URL);
+    }
+
+    static Connection getConnection(String dbUrl) throws SQLException {
+        Connection conn = DriverManager.getConnection(dbUrl);
         try (Statement st = conn.createStatement()) {
             // SQLite ignores foreign keys unless this is switched on per connection
             st.execute("PRAGMA foreign_keys = ON");
@@ -22,8 +26,14 @@ public class DatabaseManager {
         return conn;
     }
 
-        public static void initSchema() throws SQLException {
-        try (Connection conn = getConnection(); Statement st = conn.createStatement()) {
+    public static void initSchema() throws SQLException {
+        try (Connection conn = getConnection()) {
+            initSchema(conn);
+        }
+    }
+
+    static void initSchema(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
 
             st.execute("""
                     CREATE TABLE IF NOT EXISTS users (
@@ -73,6 +83,20 @@ public class DatabaseManager {
                         accessed_at TIMESTAMP,
                         flagged BOOLEAN DEFAULT 0,
                         flag_reason TEXT
+                    )
+                    """);
+
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS scan_entries (
+                        scan_id INTEGER NOT NULL REFERENCES scan_history(scan_id) ON DELETE CASCADE,
+                        file_path TEXT NOT NULL,
+                        change_type TEXT NOT NULL CHECK (change_type IN
+                            ('MODIFIED', 'NEW', 'DELETED', 'UNCHANGED', 'SKIPPED')),
+                        skip_reason TEXT,
+                        size_bytes INTEGER,
+                        sha256 TEXT,
+                        PRIMARY KEY (scan_id, file_path),
+                        CHECK (change_type != 'SKIPPED' OR skip_reason IS NOT NULL)
                     )
                     """);
 

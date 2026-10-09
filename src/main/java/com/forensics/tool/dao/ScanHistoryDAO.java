@@ -8,7 +8,72 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.forensics.tool.model.ChangeType;
+import com.forensics.tool.model.DiffEntry;
+import com.forensics.tool.model.FileRecord;
+
 public class ScanHistoryDAO {
+    private final String dbUrl;
+
+    public ScanHistoryDAO() {
+        this(DatabaseManager.DB_URL);
+    }
+
+    ScanHistoryDAO(String dbUrl) {
+        this.dbUrl = dbUrl;
+    }
+
+    /**
+     * A saved comparison outcome, independent of the case's current baseline.
+     * Size/hash snapshot the current record, or the baseline record for DELETED.
+     * SKIPPED has no verified metadata; the table displays its failure reason instead.
+     */
+    public record ScanEntry(String filePath, ChangeType changeType, String skipReason,
+                            long sizeBytes, String sha256) {}
+
+    static void saveEntries(Connection conn, int scanId, List<DiffEntry> diff) throws SQLException {
+        String sql = """
+                INSERT INTO scan_entries
+                    (scan_id, file_path, change_type, skip_reason, size_bytes, sha256)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (DiffEntry entry : diff) {
+                FileRecord record = entry.getCurrentRecord() != null
+                        ? entry.getCurrentRecord() : entry.getBaselineRecord();
+                ps.setInt(1, scanId);
+                ps.setString(2, entry.getFilePath());
+                ps.setString(3, entry.getChangeType().name());
+                ps.setString(4, entry.getSkipReason());
+                if (entry.getChangeType() == ChangeType.SKIPPED || record == null) {
+                    ps.setNull(5, java.sql.Types.BIGINT);
+                    ps.setNull(6, java.sql.Types.VARCHAR);
+                } else {
+                    ps.setLong(5, record.getSizeBytes());
+                    ps.setString(6, record.getSha256());
+                }
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    public List<ScanEntry> getScanEntries(int scanId) throws SQLException {
+        List<ScanEntry> entries = new ArrayList<>();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT * FROM scan_entries WHERE scan_id = ? ORDER BY file_path")) {
+            ps.setInt(1, scanId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    entries.add(new ScanEntry(rs.getString("file_path"),
+                            ChangeType.valueOf(rs.getString("change_type")), rs.getString("skip_reason"),
+                            rs.getLong("size_bytes"), rs.getString("sha256")));
+                }
+            }
+        }
+        return entries;
+    }
 
     public static class ScanSummary {
         public final int scanId;
@@ -46,7 +111,7 @@ public class ScanHistoryDAO {
                 VALUES (?, ?, ?, ?, ?, ?)
                 """;
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
 
             ps.setInt(1, caseId);
@@ -70,7 +135,7 @@ public class ScanHistoryDAO {
         String sql = "SELECT * FROM scan_history WHERE case_id = ? ORDER BY scan_id DESC";
         List<ScanSummary> history = new ArrayList<>();
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, caseId);
@@ -94,7 +159,7 @@ public class ScanHistoryDAO {
         public ScanSummary getScan(int scanId) throws SQLException {
         String sql = "SELECT * FROM scan_history WHERE scan_id = ?";
 
-        try (Connection conn = DatabaseManager.getConnection();
+        try (Connection conn = DatabaseManager.getConnection(dbUrl);
              PreparedStatement ps = conn.prepareStatement(sql)) {
 
             ps.setInt(1, scanId);

@@ -4,5 +4,6 @@ public enum ChangeType {
     MODIFIED,
     NEW,
     DELETED,
+    SKIPPED,
     UNCHANGED
 }

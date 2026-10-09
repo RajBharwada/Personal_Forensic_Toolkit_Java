@@ -18,7 +18,9 @@ import javax.swing.SwingWorker;
 import com.forensics.tool.dao.FileRecordDAO;
 import com.forensics.tool.dao.ScanHistoryDAO;
 import com.forensics.tool.dao.ScanHistoryDAO.ScanSummary;
+import com.forensics.tool.dao.ScanHistoryDAO.ScanEntry;
 import com.forensics.tool.model.Case;
+import com.forensics.tool.model.ChangeType;
 import com.forensics.tool.model.FileRecord;
 
 public class HistoryPanel extends JPanel {
@@ -92,8 +94,18 @@ public class HistoryPanel extends JPanel {
         new SwingWorker<List<ResultsTableModel.Row>, Void>() {
             @Override
             protected List<ResultsTableModel.Row> doInBackground() throws Exception {
-                List<FileRecord> records = recordDAO.getScanRecords(scanId);
                 Map<String, String> flags = recordDAO.getScanFlags(scanId);
+                List<ScanEntry> entries = historyDAO.getScanEntries(scanId);
+                if (!entries.isEmpty()) {
+                    return entries.stream().map(entry -> new ResultsTableModel.Row(
+                            entry.filePath(), entry.changeType(), entry.sizeBytes(), entry.sha256(),
+                            entry.changeType() == ChangeType.SKIPPED
+                                    ? "Could not verify: " + entry.skipReason()
+                                    : flags.get(entry.filePath()))).toList();
+                }
+
+                // Older scans have no saved outcomes; do not infer status from today's baseline.
+                List<FileRecord> records = recordDAO.getScanRecords(scanId);
 
                 return records.stream()
                         .map(r -> new ResultsTableModel.Row(
@@ -118,7 +130,14 @@ public class HistoryPanel extends JPanel {
                             Dialog.ModalityType.MODELESS);
                     dialog.setSize(800, 500);
                     dialog.setLocationRelativeTo(HistoryPanel.this);
-                    dialog.add(new JScrollPane(detailTable));
+                    dialog.add(new JScrollPane(detailTable), BorderLayout.CENTER);
+                    long skipped = rows.stream().filter(r -> r.changeType == ChangeType.SKIPPED).count();
+                    boolean legacy = rows.stream().anyMatch(r -> r.changeType == null);
+                    dialog.add(new JLabel(legacy
+                            ? "Older scan: per-file statuses and skipped details were not recorded."
+                            : "Skipped: " + skipped + (skipped > 0
+                                    ? " — Some files could not be verified; scan results are incomplete." : "")),
+                            BorderLayout.SOUTH);
                     dialog.setVisible(true);
                 } catch (Exception e) {
                     Throwable cause = e.getCause() != null ? e.getCause() : e;

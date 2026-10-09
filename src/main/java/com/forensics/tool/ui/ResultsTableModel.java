@@ -75,8 +75,8 @@ public class ResultsTableModel extends AbstractTableModel {
         return switch (col) {
             case 0 -> r.filePath;
             case 1 -> r.changeType != null ? r.changeType.name() : "-";
-            case 2 -> r.sizeBytes + " bytes";
-            case 3 -> r.sha256.substring(0, Math.min(12, r.sha256.length())) + "...";
+            case 2 -> r.changeType == ChangeType.SKIPPED ? "Could not verify" : r.sizeBytes + " bytes";
+            case 3 -> r.changeType == ChangeType.SKIPPED ? "Could not verify" : r.sha256.substring(0, Math.min(12, r.sha256.length())) + "...";
             case 4 -> r.flagReason != null ? r.flagReason : "";
             default -> "";
         };

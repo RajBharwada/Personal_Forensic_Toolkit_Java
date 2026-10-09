@@ -108,12 +108,14 @@ public class ScanResultsPanel extends JPanel {
             private List<DiffEntry> diff;
             private List<Anomaly> anomalies;
             private long modified, added, deleted, unchanged;
+            private int flaggedFiles, skippedFiles;
 
             @Override
             protected Void doInBackground() throws Exception {
                 Path root = Path.of(activeCase.getFolderPath());
                 ScanResult scanResult = new ScanEngine().scan(root, null);
 
+                skippedFiles = scanResult.getSkipped().size();
                 anomalies = new AnomalyDetector().detectAll(scanResult.getRecords().values());
                 Map<String, String> flagReasons = new HashMap<>();
                 lastScanRecords = scanResult.getRecords();
@@ -122,8 +124,10 @@ public class ScanResultsPanel extends JPanel {
                             (oldR, newR) -> oldR + "; " + newR);
                 }
 
+                flaggedFiles = flagReasons.size();
+
                 Map<String, FileRecord> baseline = recordDAO.getBaseline(activeCase.getCaseId());
-                diff = new BaselineComparator().compare(baseline, scanResult.getRecords());
+                diff = new BaselineComparator().compare(baseline, scanResult);
 
                 modified = diff.stream().filter(d -> d.getChangeType() == ChangeType.MODIFIED).count();
                 added = diff.stream().filter(d -> d.getChangeType() == ChangeType.NEW).count();
@@ -131,8 +135,8 @@ public class ScanResultsPanel extends JPanel {
                 unchanged = diff.stream().filter(d -> d.getChangeType() == ChangeType.UNCHANGED).count();
 
                 int scanId = historyDAO.logScan(activeCase.getCaseId(), scanResult.getRecords().size(),
-                        (int) modified, (int) added, (int) deleted, anomalies.size());
-                recordDAO.saveScanResult(activeCase.getCaseId(), scanId, scanResult.getRecords().values(), flagReasons);
+                        (int) modified, (int) added, (int) deleted, flaggedFiles);
+                recordDAO.saveScanResult(activeCase.getCaseId(), scanId, scanResult.getRecords().values(), flagReasons, diff);
 
                 // Build table rows here (off the EDT is fine, we only touch the model in done())
                 buildRows(flagReasons);
@@ -145,9 +149,11 @@ public class ScanResultsPanel extends JPanel {
                 rowsToShow = diff.stream()
                         .map(d -> {
                             FileRecord rec = d.getCurrentRecord() != null ? d.getCurrentRecord() : d.getBaselineRecord();
-                            String flag = flagReasons.get(d.getFilePath());
+                            String flag = d.getChangeType() == ChangeType.SKIPPED
+                                    ? "Could not verify: " + d.getSkipReason()
+                                    : flagReasons.get(d.getFilePath());
                             return new ResultsTableModel.Row(d.getFilePath(), d.getChangeType(),
-                                    rec.getSizeBytes(), rec.getSha256(), flag);
+                                    rec != null ? rec.getSizeBytes() : 0, rec != null ? rec.getSha256() : "", flag);
                         })
                         .toList();
             }
@@ -162,8 +168,9 @@ public class ScanResultsPanel extends JPanel {
                     exportButton.setEnabled(true);
                     acceptBaselineButton.setEnabled(true);
                     summaryLabel.setText(String.format(
-                            "MODIFIED: %d, NEW: %d, DELETED: %d, UNCHANGED: %d, Anomalies: %d",
-                            modified, added, deleted, unchanged, anomalies.size()));
+                            "MODIFIED: %d, NEW: %d, DELETED: %d, UNCHANGED: %d, Flagged files: %d, Anomalies: %d, Skipped: %d%s",
+                            modified, added, deleted, unchanged, flaggedFiles, anomalies.size(), skippedFiles,
+                            skippedFiles > 0 ? " — Some files could not be read; scan results are incomplete." : ""));
                 } catch (Exception e) {
                     Throwable cause = e.getCause() != null ? e.getCause() : e;
                     if (cause instanceof java.nio.file.NoSuchFileException) {
